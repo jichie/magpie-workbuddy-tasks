@@ -109,8 +109,11 @@
 // 页面文本（daemon 只给 uid/昵称/掩码；导入响应经后端 planView 剥掉 token；含凭据
 // 导出只落下载文件，页面只显示计数/时间/文件名）。
 
+import { createCatRunner } from "./cat-runner.js";
+
 const $ = (sel, root = document) => root.querySelector(sel);
 const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
+let catRunner = null;
 
 // 把属性值安全地拼进 CSS 选择器（P3-a）。上游 uid 可能含 `"` / `]` / `\` 等字符，
 // 直接写 `[data-x="${uid}"]` 会让 querySelector 抛 SyntaxError —— updateCampaignArea /
@@ -499,6 +502,7 @@ function applyTheme() {
     btn.title = `主题：${name}（点击切换）`;
     btn.setAttribute("aria-label", `切换主题，当前${name}`);
   }
+  catRunner?.refreshTheme();
 }
 function cycleTheme() {
   const order = ["auto", "light", "dark"];
@@ -4553,16 +4557,37 @@ function renderJob() {
     // 没有 job：重置日志增量状态（下次新 job 从零 append），并停掉秒级计时器
     state.log.jobId = "";
     state.log.shown = 0;
-    box.replaceChildren(
+    if (catRunner && catRunner.el && box.contains(catRunner.el)) {
+      syncElapsedTimer();
+      return;
+    }
+    if (catRunner) {
+      catRunner.destroy();
+      catRunner = null;
+    }
+    catRunner = createCatRunner();
+    const emptyBox = el(
+      "div",
+      { class: "empty job-empty job-empty-game" },
       el(
         "div",
-        { class: "empty job-empty" },
+        { class: "job-empty-head" },
         el("strong", { text: "当前没有任务在跑" }),
-        "勾选账号与任务腿后点「批量做任务」启动一轮：接取 → 点亮 → 领奖；排程到点也会自动运行。",
+        el("p", {
+          class: "job-empty-sub",
+          text: "勾选账号与任务腿后点「批量做任务」启动一轮，排程到点也会自动运行；空闲时陪小猫跑一局。",
+        }),
       ),
+      catRunner.el,
     );
+    box.replaceChildren(emptyBox);
     syncElapsedTimer(); // 没有 job：停掉秒级计时器
     return;
+  }
+
+  if (catRunner) {
+    catRunner.destroy();
+    catRunner = null;
   }
 
   const finished = job.state === "done" || job.state === "error";
@@ -4573,6 +4598,19 @@ function renderJob() {
         class: "ghost-btn ghost-danger",
         text: "停止当前任务",
         onclick: stopJob,
+      }),
+    );
+  } else if (!state.data?.job) {
+    actions.append(
+      el("button", {
+        type: "button",
+        class: "ghost-btn",
+        text: "返回空闲",
+        title: "收起本轮结果，回到空闲状态",
+        onclick: () => {
+          state.lastFinished = null;
+          renderJob();
+        },
       }),
     );
   }
