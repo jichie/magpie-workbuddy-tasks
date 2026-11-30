@@ -394,6 +394,7 @@ npm test
 - 小程序链式任务埋点协议与任务链设计参考 [L0NE-6/WorkBuddy-Daily](https://github.com/L0NE-6/WorkBuddy-Daily)（MIT）。
 - 签到主路径业务 403 语义、补签规则、猫猫旅行与 Buddy 盲盒安全生命周期参考 [88lin/workbuddy-auto-signin](https://github.com/88lin/workbuddy-auto-signin)（MIT）。
 - [babygoton/WorkDaddy](https://github.com/babygoton/WorkDaddy)（AGPL-3.0）仅用于行为对照与事实取证，**未采用其任何代码**。
+- 看板「实时进度」空态小猫跑酷游戏的方块像素小猫形象视觉灵感源自 [RMvdesi/obsidian-prism](https://github.com/RMvdesi/obsidian-prism)（GPL-3.0）中的 Gemini 桌宠小猫，像素矩阵与游戏逻辑为本仓库独立净室原创实现，**未采用其任何代码**。
 - Magpie 插件 API 与沙箱规范来自 [usemagpie.ai](https://usemagpie.ai/docs/zh/plugins)，账号登录态由 `@magpie-community/opencode-workbuddy-auth` 提供。
 
 > 本项目为社区开源插件，与 WorkBuddy / CodeBuddy（腾讯）及 Magpie 官方均无任何隶属关系。

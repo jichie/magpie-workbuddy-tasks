@@ -25,13 +25,13 @@ const APP_SRC = readFileSync(new URL("../dashboard/app.js", import.meta.url), "u
 const CAT_SRC = readFileSync(new URL("../dashboard/cat-runner.js", import.meta.url), "utf8");
 const CSS_SRC = readFileSync(new URL("../dashboard/style.css", import.meta.url), "utf8");
 
-test("像素精灵矩阵均为矩形且仅含合法像素字符（极简可爱纯剪影小猫尺寸正确）", () => {
-  assert.equal(CAT_SPRITES.idle.length, 15);
-  assert.equal(CAT_SPRITES.idle[0].length, 18);
-  assert.equal(CAT_SPRITES.duck1.length, 10);
-  assert.equal(CAT_SPRITES.duck1[0].length, 20);
-  assert.ok(CAT_SPRITES.idle.join("").includes("W"), "站立小猫应包含眼睛镂空像素");
-  assert.ok(CAT_SPRITES.duck1.join("").includes("W"), "下蹲小猫应包含眼睛镂空像素");
+test("像素精灵矩阵均为矩形且仅含合法像素字符（Gemini 风格方块小猫尺寸与像素正确）", () => {
+  assert.equal(CAT_SPRITES.idle.length, 11);
+  assert.equal(CAT_SPRITES.idle[0].length, 14);
+  assert.equal(CAT_SPRITES.duck1.length, 7);
+  assert.equal(CAT_SPRITES.duck1[0].length, 16);
+  assert.ok(CAT_SPRITES.idle.join("").includes("E"), "站立小猫应包含深色竖眼像素 E");
+  assert.ok(CAT_SPRITES.duck1.join("").includes("E"), "下蹲小猫应包含深色竖眼像素 E");
   const allGroups = [
     ["CAT_SPRITES", CAT_SPRITES],
     ["OBSTACLE_SPRITES", OBSTACLE_SPRITES],
@@ -45,7 +45,7 @@ test("像素精灵矩阵均为矩形且仅含合法像素字符（极简可爱�
       let inkCount = 0;
       for (const row of grid) {
         assert.equal(row.length, w, `${groupName}.${name} 存在不等长行`);
-        assert.match(row, /^[.#W]+$/, `${groupName}.${name} 含非法像素字符`);
+        assert.match(row, /^[.#WHE]+$/, `${groupName}.${name} 含非法像素字符`);
         inkCount += (row.match(/#/g) || []).length;
       }
       assert.ok(inkCount > 0, `${groupName}.${name} 至少包含前景像素 #`);
