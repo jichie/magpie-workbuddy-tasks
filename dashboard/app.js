@@ -5665,15 +5665,16 @@ function renderScheduler() {
   const settings = d.settings ?? {};
 
   setChecked($("#schedEnabled"), sch.enabled);
-  // 小时窗口默认暴露五条腿：成长任务 / 小程序链式任务 / 连登管家 / Buddy 盲盒 / 猫猫旅行
-  //（活动任务与夜猫子仍在后端支持排程 hours.campaign / hours.night，保存时不传这两键
-  // 以保留现值）。全部腿默认 []（留空 = 不排程）。
+  // 排程界面覆盖后端全部 7 条腿：growth / mp / campaign / streak / buddy / travel / night。
+  // 全部腿默认 []（留空 = 不排程）。
   const hours = settings.hours ?? {};
   setVal($("#hoursGrowth"), (hours.growth ?? []).join(","));
   setVal($("#hoursMp"), (hours.mp ?? []).join(","));
+  setVal($("#hoursCampaign"), (hours.campaign ?? []).join(","));
   setVal($("#hoursStreak"), (hours.streak ?? []).join(","));
   setVal($("#hoursBuddy"), (hours.buddy ?? []).join(","));
   setVal($("#hoursTravel"), (hours.travel ?? []).join(","));
+  setVal($("#hoursNight"), (hours.night ?? []).join(","));
   setChecked($("#defClaim"), settings.claim);
   setChecked($("#travelRelay"), !!settings.travelRelay);
   // gapMs = 上游调用间距（风控红线：任意两次上游调用 ≥1s）。回填与后端 upstreamGapMs()
@@ -5768,20 +5769,25 @@ function parseHoursInput(v) {
 }
 
 async function saveHours() {
-  // 排程界面暴露：成长任务 / 小程序链式任务 / 连登管家 / Buddy 盲盒 / 猫猫旅行（留空 = 不排程）。
-  // **活动任务与夜猫子没有输入框**（后端仍支持它们的小时窗口），这里故意不传这两条腿：
-  // daemon 的 /api/settings 对 hours 按键合并，省略 = 保留现值。
+  // 排程界面覆盖全部 7 条腿（留空 = [] 不排程）。
+  const nightHours = parseHoursInput($("#hoursNight").value);
   const hours = {
     growth: parseHoursInput($("#hoursGrowth").value),
     mp: parseHoursInput($("#hoursMp").value),
+    campaign: parseHoursInput($("#hoursCampaign").value),
     streak: parseHoursInput($("#hoursStreak").value),
     buddy: parseHoursInput($("#hoursBuddy").value),
     travel: parseHoursInput($("#hoursTravel").value),
+    night: nightHours,
   };
   try {
     const s = await api("api/settings", { method: "POST", body: { hours } });
     applySettings(s);
-    toast("小时窗口已保存，排程立即生效。");
+    if (nightHours.some((h) => h >= 8 && h < 23)) {
+      toast("小时窗口已保存；提示：夜猫子仅北京时间 23:00–08:00 有效，非此时段会被跳过。", "warn");
+    } else {
+      toast("小时窗口已保存，排程立即生效。");
+    }
   } catch (e) {
     humanErr(e, "保存窗口失败");
   }
