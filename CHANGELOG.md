@@ -1,5 +1,22 @@
 # 更新日志
 
+## 0.4.7 — 2026-12-01
+
+**修复猫猫旅行自动接力中途开启未补探及跨日零点清理问题 + 排程小时格式提示优化**（社区 issue #15）。
+
+### 修
+
+- **猫猫旅行自动接力补探与跨天接力保持（`daemon.mjs`）**：
+  - `loadEngine` 纳入 `engine/travel.mjs`，新增 `syncTravelRelay()`：当用户开启「猫猫旅行自动接力」保存设置或守护进程启动时，自动补查尚未登记的账号旅行状态，若猫猫已在途（`traveling`）或已到达待领奖（`arrived`）立即写入 `state/travel-relay.json` 并通过 SSE 同步到看板，无需等到次日定时窗口。
+  - 修复 `pruneTravelRelay()`、`travelRelayPendingList()` 与 `checkScheduler()`：跨北京零点时仅清理昨日的 `dailyLimitReached` 与空记录，保留前晚出发、次日才到达的在途接力计划。
+- **看板接力实时反馈与排程小时输入提示（`dashboard/app.js`、`dashboard/index.html`）**：
+  - `handleSSE()` 新增 `relay` / `relay-sync` 事件处理（接力触发时弹出通知并刷新状态），「下一次运行」支持区分今日与跨天「明天 HH:MM」。
+  - 排程小时输入框占位与说明明确写出填 `0–23` 北京时间整数、逗号/空格分隔（如 `9,21`），留空即不排程（回应 issue #15）。
+
+### 自查
+
+- 全量测试 713 项用例（82 suites）全部通过（含 `issue14-travel-relay`、`release-consistency` 与 NAS 容器实机自动接力闭环验证）。
+
 ## 0.4.6 — 2026-11-30
 
 **看板「实时进度」空态新增 Chrome 离线恐龙风格像素小猫跑酷小游戏**。
