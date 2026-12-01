@@ -5658,6 +5658,8 @@ function nextRunItems(runs) {
   return items;
 }
 
+let lastHasExtraHours = false;
+
 function renderScheduler() {
   const d = state.data;
   if (!d) return;
@@ -5665,8 +5667,7 @@ function renderScheduler() {
   const settings = d.settings ?? {};
 
   setChecked($("#schedEnabled"), sch.enabled);
-  // 排程界面覆盖后端全部 7 条腿：growth / mp / campaign / streak / buddy / travel / night。
-  // 全部腿默认 []（留空 = 不排程）。
+  // 排程界面覆盖后端全部 7 条腿（常用 4 项直出 + 按需 3 项折叠）：全部腿默认 []（留空 = 不排程）。
   const hours = settings.hours ?? {};
   setVal($("#hoursGrowth"), (hours.growth ?? []).join(","));
   setVal($("#hoursMp"), (hours.mp ?? []).join(","));
@@ -5675,6 +5676,11 @@ function renderScheduler() {
   setVal($("#hoursBuddy"), (hours.buddy ?? []).join(","));
   setVal($("#hoursTravel"), (hours.travel ?? []).join(","));
   setVal($("#hoursNight"), (hours.night ?? []).join(","));
+  // 按需排程项默认折叠；若检测到已有非空配置则首次自动展开，避免配置了却找不到入口。
+  const extraEl = $("#hoursExtra");
+  const hasExtra = !!(hours.growth?.length || hours.campaign?.length || hours.buddy?.length);
+  if (extraEl && hasExtra && !lastHasExtraHours) extraEl.open = true;
+  lastHasExtraHours = hasExtra;
   setChecked($("#defClaim"), settings.claim);
   setChecked($("#travelRelay"), !!settings.travelRelay);
   // gapMs = 上游调用间距（风控红线：任意两次上游调用 ≥1s）。回填与后端 upstreamGapMs()
