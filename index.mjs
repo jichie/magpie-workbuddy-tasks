@@ -278,6 +278,43 @@ export async function importPluginSdk({
   }
 }
 
+// ---- 原生 JSON Schema 的工具参数（不依赖 @opencode-ai/plugin 的宿主用） ----------
+// magpie 的插件宿主直接收 JSON Schema 作工具参数；只有 OpenCode 系宿主才要求
+// @opencode-ai/plugin 的 zod 构造器。这两个函数给出与上面 optArr/optStr/describe
+// 同名同义的最小实现，让两种宿主的参数声明共用同一份代码。
+export function plainSchema() {
+  const node = (data) => ({
+    data,
+    describe(d) {
+      return node({ ...data, description: d })
+    },
+    optional() {
+      return node({ ...data, __optional: true })
+    },
+  })
+  return {
+    string: () => node({ type: "string" }),
+    number: () => node({ type: "number" }),
+    boolean: () => node({ type: "boolean" }),
+    array: (items) => node({ type: "array", items: plainData(items) }),
+  }
+}
+
+function plainData(field) {
+  const { __optional, ...rest } = field?.data ?? {}
+  return rest
+}
+
+export function plainArgs(fields) {
+  const properties = {}
+  const required = []
+  for (const [name, field] of Object.entries(fields)) {
+    properties[name] = plainData(field)
+    if (!field?.data?.__optional) required.push(name)
+  }
+  return required.length ? { type: "object", properties, required } : { type: "object", properties }
+}
+
 export const WorkBuddyTasksPlugin = async (input, options) => {
   const cfgDir = input?.directory || input?.worktree || resolveCfgDir(process.env) || null
   const dir = hereDir()
@@ -432,27 +469,32 @@ export const WorkBuddyTasksPlugin = async (input, options) => {
   let toolHook = undefined
   try {
     const sdkRes = await importPluginSdk()
-    if (!sdkRes.ok) log(sdkRes.why)
+    if (!sdkRes.ok) log(`${sdkRes.why}（改用宿主原生的 JSON Schema 注册工具）`)
     const sdk = sdkRes.mod
     const tool = sdk?.tool
-    const schema = tool?.schema
-    if (typeof tool === "function" && schema) {
-      const optArr = () => schema.array(schema.string()).optional()
-      const optBool = () => schema.boolean().optional()
-      const optNum = () => schema.number().optional()
-      const optStr = () => schema.string().optional()
+    const zodHost = typeof tool === "function" && !!tool?.schema
+    {
+      // 参数声明只写一份：zod 宿主用 @opencode-ai/plugin 的构造器，其余宿主
+      // （magpie 插件宿主直接收 JSON Schema）用 plainSchema() 的同名最小实现。
+      const s = zodHost ? tool.schema : plainSchema()
+      const optArr = () => s.array(s.string()).optional()
+      const optBool = () => s.boolean().optional()
+      const optNum = () => s.number().optional()
+      const optStr = () => s.string().optional()
+      const reqStr = () => s.string()
 
-      const runTool = (def) =>
-        tool({
-          ...def,
-          async execute(args, ctx) {
-            try {
-              return await def.run(args, ctx)
-            } catch (e) {
-              return `执行失败：${short(e)}${e?.code === "WB_NO_DAEMON" ? "（打开/重开本插件可重新拉起守护进程）" : ""}`
-            }
-          },
-        })
+      const runTool = (def) => {
+        const execute = async (args, ctx) => {
+          try {
+            return await def.run(args, ctx)
+          } catch (e) {
+            return `执行失败：${short(e)}${e?.code === "WB_NO_DAEMON" ? "（打开/重开本插件可重新拉起守护进程）" : ""}`
+          }
+        }
+        return zodHost
+          ? tool({ description: def.description, args: def.args, execute })
+          : { description: def.description, args: plainArgs(def.args), execute }
+      }
 
       toolHook = {
         // 状态：账号 / 排程 / 当前 job / 今日收益
@@ -507,7 +549,7 @@ export const WorkBuddyTasksPlugin = async (input, options) => {
         [`${TOOL_PREFIX}_wait`]: runTool({
           description: "等待一个 WorkBuddy 任务 job 结束（轮询），返回进度与结算；到时或未找到也如实返回。",
           args: {
-            jobId: schema.string().describe("workbuddy_tasks_run 返回的 job id"),
+            jobId: reqStr().describe("workbuddy_tasks_run 返回的 job id"),
             maxSeconds: optNum().describe("最长等待秒数，默认 45，上限 50"),
           },
           run: async (args, ctx) => {
@@ -558,8 +600,8 @@ export const WorkBuddyTasksPlugin = async (input, options) => {
         [`${TOOL_PREFIX}_claim`]: runTool({
           description: "领取单个 WorkBuddy 成长任务奖励（按任务 code）。批量任务运行中时会拒绝，避免抢限速。",
           args: {
-            uid: schema.string().describe("账号 uid"),
-            code: schema.string().describe("任务 code（workbuddy_tasks_list 里可以看到）"),
+            uid: reqStr().describe("账号 uid"),
+            code: reqStr().describe("任务 code（workbuddy_tasks_list 里可以看到）"),
           },
           run: async (args, ctx) => {
             const uid = String(args?.uid ?? "").trim()
@@ -652,8 +694,6 @@ export const WorkBuddyTasksPlugin = async (input, options) => {
           },
         }),
       }
-    } else {
-      log("未找到 @opencode-ai/plugin 的 tool 导出，工具未注册（守护进程生命周期不受影响）")
     }
   } catch (e) {
     // 走到这里 = SDK 拿到了但注册工具时出错（拿不到 SDK 已在 importPluginSdk 里记过日志，
@@ -691,6 +731,8 @@ export const _internal = {
   DEFAULT_PORT,
   VERSION,
   TOOL_PREFIX,
+  plainSchema,
+  plainArgs,
   // 生命周期透传（给 bun test / node --test 用）
   ensureDaemon,
   shutdownDaemon,
