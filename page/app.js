@@ -187,24 +187,43 @@
     });
   }
 
+  var OPEN_COOLDOWN_MS = 500;
+  var openingDashboard = false;
+  var lastOpenedAt = 0;
+
   // magpie 的 iframe 只有 sandbox="allow-scripts"，没有 allow-popups：window.open /
   // target="_blank" 会被浏览器静默拦掉。走宿主页面桥接 API magpie.open(url)（Magpie
   // ≥ v0.1.6983）：宿主会校验外部 http(s)/页面可见/焦点与用户激活，再在系统浏览器打开，
   // 成功 resolve { ok: true }、拒绝时 reject。要求从点击处理器里同步发起（调用前不做
   // 任何 await/异步操作），否则用户激活会丢失。旧宿主没有该函数、或调用抛错/reject 时，
   // 一律回落到复制地址（不让点击「没反应」）；成功打开后不再复制。
+  // 宿主同页冷却 500ms（one link at a time）：进行中或 500ms 内刚成功打开时忽略重复
+  // 点击，避免双击触发冷却拒绝并误覆写剪贴板与成功提示。
   async function openDashboard(e) {
     if (e) e.preventDefault();
     var url = currentUrl();
-    try {
-      var mp = window.magpie;
-      if (mp && typeof mp.open === "function") {
-        await mp.open(url);
+    var mp = window.magpie;
+    if (mp && typeof mp.open === "function") {
+      if (openingDashboard) return;
+      var elapsed = Date.now() - lastOpenedAt;
+      if (lastOpenedAt > 0 && elapsed >= 0 && elapsed < OPEN_COOLDOWN_MS) return;
+      openingDashboard = true;
+      var opened = false;
+      try {
+        var res = await mp.open(url);
+        if (!res || res.ok !== false) {
+          lastOpenedAt = Date.now();
+          opened = true;
+        }
+      } catch (err) {
+        /* 宿主拒绝 / 打开失败 → 继续走复制降级 */
+      } finally {
+        openingDashboard = false;
+      }
+      if (opened) {
         showToast("已在浏览器中打开看板。", true);
         return;
       }
-    } catch (err) {
-      /* 宿主缺失 / 拒绝 / 打开失败 → 继续走复制降级 */
     }
     copyText(url, function (ok) {
       showToast(

@@ -74,7 +74,7 @@ flowchart LR
 
 ### 前置条件
 
-1. 已安装并运行 **Magpie**
+1. 已安装并运行 **Magpie**（入口卡「打开看板」通过 `magpie.open(url)` 自动拉起浏览器需要 **Magpie ≥ v0.1.6983**；更旧版本会自动降级为复制看板地址，仍可手动打开）。
 2. 已安装社区认证插件 `@magpie-community/opencode-workbuddy-auth`，并在 Magpie 中登录至少一个 **WorkBuddy 国内版（`workbuddy`）** 个人账号。
 
 ### 安装插件

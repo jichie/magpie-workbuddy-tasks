@@ -161,12 +161,23 @@ async function loadPage({
   }
   if (magpie !== undefined) window.magpie = magpie
 
+  let nowMs = 1_700_000_000_000
+  class FakeDate extends Date {
+    constructor(...args) {
+      super(...(args.length ? args : [nowMs]))
+    }
+    static now() {
+      return nowMs
+    }
+  }
+
   const sandbox = {
     window,
     document,
     location: { hostname, protocol: "http:", href: `http://${hostname}/_magpie/plugin/tok/` },
     navigator,
     URL,
+    Date: FakeDate,
     clearTimeout() {},
     setTimeout() {},
     console,
@@ -183,6 +194,9 @@ async function loadPage({
     calls,
     link: elements["#dashLink"],
     copyBtn: elements["#copyBtn"],
+    advance(ms) {
+      nowMs += ms
+    },
     toast() {
       return elements[".wb-dash"].querySelector(".wb-toast")
     },
@@ -269,12 +283,36 @@ describe("openDashboard：优先 magpie.open(url)，失败回落复制", () => {
     assert.equal(page.toast().textContent, "无法自动打开浏览器，地址已复制。")
   })
 
-  test("magpie.open 返回 rejected Promise（宿主拒绝）：降级复制", async () => {
+  test("magpie.open 返回 rejected Promise（宿主拒绝）：降级复制，且不进入冷却可立即重试", async () => {
+    let calls = 0
     const page = await loadPage({
       hostname: "127.0.0.1",
       magpie: makeMagpie({
         open() {
-          return Promise.reject(new Error("magpie.open: one link at a time"))
+          calls += 1
+          if (calls === 1) return Promise.reject(new Error("magpie.open: only while seen"))
+          return Promise.resolve({ ok: true })
+        },
+      }),
+      clipboardWrite: () => Promise.resolve(),
+    })
+    await click(page.link)
+    assert.deepEqual(page.calls.clipboard, ["http://127.0.0.1:4390"])
+    assert.equal(page.toast().textContent, "无法自动打开浏览器，地址已复制。")
+    assert.equal(page.toast().className, "wb-toast wb-toast-ok")
+
+    // 上次打开失败时不应进入冷却，立即重试应再次调用 magpie.open
+    await click(page.link)
+    assert.equal(calls, 2, "失败后应允许立即重试 magpie.open")
+    assert.equal(page.toast().textContent, "已在浏览器中打开看板。")
+  })
+
+  test("magpie.open 解析为 { ok: false }：视为失败并降级复制", async () => {
+    const page = await loadPage({
+      hostname: "127.0.0.1",
+      magpie: makeMagpie({
+        open() {
+          return Promise.resolve({ ok: false })
         },
       }),
       clipboardWrite: () => Promise.resolve(),
@@ -284,21 +322,69 @@ describe("openDashboard：优先 magpie.open(url)，失败回落复制", () => {
     assert.equal(page.toast().textContent, "无法自动打开浏览器，地址已复制。")
     assert.equal(page.toast().className, "wb-toast wb-toast-ok")
   })
-})
 
-describe("复制降级与链接地址", () => {
-  test("复制成功：显示链接已复制（clipboard API）", async () => {
+  test("防双击冷却：成功后 500ms 内重复点击静默忽略（不覆写剪贴板和成功提示），满 500ms 可再次打开", async () => {
+    const opened = []
     const page = await loadPage({
       hostname: "127.0.0.1",
-      magpie: undefined,
+      magpie: makeMagpie({
+        open(url) {
+          opened.push(url)
+          return Promise.resolve({ ok: true })
+        },
+      }),
       clipboardWrite: () => Promise.resolve(),
     })
     await click(page.link)
-    assert.deepEqual(page.calls.clipboard, ["http://127.0.0.1:4390"])
-    assert.equal(page.toast().textContent, "无法自动打开浏览器，地址已复制。")
-    assert.equal(page.toast().className, "wb-toast wb-toast-ok")
+    assert.equal(opened.length, 1)
+    assert.equal(page.toast().textContent, "已在浏览器中打开看板。")
+
+    // 100ms 后模拟双击：应静默忽略，避免命中宿主 500ms 冷却并误触发复制降级
+    page.advance(100)
+    const ev2 = await click(page.link)
+    assert.equal(ev2.defaultPrevented, true, "冷却期内仍应阻止链接默认导航")
+    assert.equal(opened.length, 1, "500ms 冷却期内不应重复调用 magpie.open")
+    assert.equal(page.calls.clipboard.length, 0, "500ms 冷却期内不应误写剪贴板")
+    assert.equal(page.toast().textContent, "已在浏览器中打开看板。")
+
+    // 累计满 500ms 后再次点击应放行
+    page.advance(400)
+    await click(page.link)
+    assert.equal(opened.length, 2, "满 500ms 后应允许再次调用 magpie.open")
   })
 
+  test("并发点击防重入：前一次 magpie.open 未完成时忽略重复点击", async () => {
+    const opened = []
+    let resolveFirst
+    const page = await loadPage({
+      hostname: "127.0.0.1",
+      magpie: makeMagpie({
+        open(url) {
+          opened.push(url)
+          return new Promise((resolve) => {
+            resolveFirst = resolve
+          })
+        },
+      }),
+      clipboardWrite: () => Promise.resolve(),
+    })
+    const ev1 = clickEvent()
+    const p1 = page.link.dispatch("click", ev1)
+    const ev2 = clickEvent()
+    const p2 = page.link.dispatch("click", ev2)
+    await p2
+    assert.equal(ev2.defaultPrevented, true)
+    assert.equal(opened.length, 1, "进行中不得并发触发第二次 magpie.open")
+    assert.equal(page.calls.clipboard.length, 0, "进行中重复点击不得落入复制降级")
+
+    resolveFirst({ ok: true })
+    await p1
+    await flush()
+    assert.equal(page.toast().textContent, "已在浏览器中打开看板。")
+  })
+})
+
+describe("复制降级与链接地址", () => {
   test("复制失败（clipboard 不可用且 execCommand 失败）：显示手动复制提示", async () => {
     const page = await loadPage({
       hostname: "127.0.0.1",
@@ -356,7 +442,7 @@ describe("复制降级与链接地址", () => {
     }
   })
 
-  test("事件处理器只注册一次：连续点击按次触发，不重复绑定", async () => {
+  test("事件处理器只注册一次：冷却后连续点击按次触发，不重复绑定", async () => {
     const opened = []
     const page = await loadPage({
       hostname: "127.0.0.1",
@@ -369,6 +455,7 @@ describe("复制降级与链接地址", () => {
     })
     assert.equal(page.link.listeners.get("click").length, 1, "click 处理器只能注册一次")
     await click(page.link)
+    page.advance(500)
     await click(page.link)
     assert.deepEqual(opened, ["http://127.0.0.1:4390", "http://127.0.0.1:4390"])
   })
